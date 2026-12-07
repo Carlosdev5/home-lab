@@ -2,7 +2,7 @@
 
 A small virtual bank branch built at home to practice for CompTIA A+, Network+ and Security+, documented one lab at a time.
 
-**Status (Dec 6, 2026):** server built, Proxmox VE installed and updated, managed switch configured with a separate lab VLAN, first virtual machine (Ubuntu 26.04.1 LTS) installed, updated and snapshotted.
+**Status (Dec 7, 2026):** server built, Proxmox VE installed and updated, managed switch configured with a separate lab VLAN, and the first two virtual machines (Ubuntu 26.04.1 LTS and Windows 11 Enterprise evaluation) installed, updated and snapshotted.
 
 ---
 
@@ -29,6 +29,7 @@ flowchart LR
     UPS[APC BN450M UPS] -. "power" .-> PVE
     UPS -. "power" .-> SW
     PVE --> VM100[VM 100 - UBUNTU]
+    PVE --> VM101[VM 101 - WIN11]
 ```
 
 | Device | Network | Address |
@@ -37,6 +38,7 @@ flowchart LR
 | Proxmox VE host `pve.home.arpa` | Bridge `vmbr0` on the home LAN | 192.168.7.200/22 (static) |
 | TL-SG108E switch | Home LAN, managed from VLAN 1 | DHCP (192.168.4.164 at setup) |
 | VM 100 UBUNTU | `vmbr0` | DHCP (192.168.4.165 at setup, reported by the QEMU guest agent) |
+| VM 101 WIN11 | `vmbr0` | DHCP (192.168.4.166 at setup, checked with `ipconfig`) |
 
 ### Switch VLANs
 
@@ -76,7 +78,9 @@ flowchart LR
 
 **To do:** terminate a Cat6 cable with the T568B standard and check it with the cable tester.
 
-## Lab 4: First virtual machines (in progress: Ubuntu done, Windows 11 next)
+## Lab 4: First virtual machines (Dec 6 and 7, 2026)
+
+### Ubuntu 26.04.1 LTS (VM 100)
 
 1. Downloaded the Ubuntu Desktop 26.04.1 LTS ISO straight to Proxmox storage with "Download from URL", without going through my PC.
 2. Created VM 100 "UBUNTU": 2 vCPUs (CPU type `host`), 6 GiB RAM, 32 GiB disk on `local-lvm` (VirtIO SCSI, discard and SSD emulation on), VirtIO network card on `vmbr0`.
@@ -85,7 +89,18 @@ flowchart LR
 5. Powered it off, enabled the QEMU Guest Agent option in Proxmox and took a "clean" snapshot named `limpia`.
 6. Started it again: the summary showed its IPv4 address from DHCP (192.168.4.165) and an IPv6 link-local address (fe80::).
 
-**Next:** create the Windows 11 Enterprise evaluation VM (UEFI/OVMF, TPM 2.0, Intel E1000 network card) and take its clean snapshot.
+### Windows 11 Enterprise evaluation (VM 101)
+
+1. Downloaded the Windows 11 Enterprise 90-day evaluation ISO from the Microsoft Evaluation Center and stored it on `local`.
+2. Created VM 101 "WIN11" to meet the Windows 11 requirements: machine type q35, OVMF (UEFI) firmware with an EFI disk and pre-enrolled Secure Boot keys, a virtual TPM 2.0, 2 vCPUs, 4 GiB RAM, a 64 GiB SATA disk on `local-lvm` (discard and SSD emulation on) and an Intel E1000 network card on `vmbr0`. I chose SATA and E1000 over VirtIO because Windows has built-in drivers for them, so no extra driver disk was needed.
+3. Missed the "Press any key to boot from CD or DVD" prompt and landed in the UEFI boot menu, so I started the installer from the DVD-ROM entry there (see the troubleshooting log).
+4. Installed Windows 11 on the empty 64 GiB disk.
+5. During setup, used "Sign-in options > Domain join instead" to create a local administrator account (`labadmin`) instead of signing in with a Microsoft account, and turned off the optional privacy settings.
+6. Installed all available Windows updates.
+7. Checked the network with `ipconfig`: DHCP address 192.168.4.166, mask 255.255.252.0 (/22), gateway 192.168.4.1 and an IPv6 link-local address.
+8. Shut Windows down from inside the guest and took a clean snapshot named `limpia`.
+
+**To do:** set the Windows time zone to Eastern Time (setup left it on Pacific Time, so the clock was 3 hours behind) and retake the clean snapshot.
 
 ---
 
@@ -98,12 +113,15 @@ flowchart LR
 | `arp-scan -I vmbr0 -- localnet` returned "No hosts to process" | The space after `--` made `localnet` look like a hostname | Ran `arp-scan -I vmbr0 --localnet` (no space) |
 | The switch showed as "(Unknown)" in arp-scan | The local OUI database was older than TP-Link's new MAC prefix | Looked up the OUI online and confirmed the MAC on the switch |
 | The router could not be added to my eero app ("already registered") | The router belongs to an eero network I don't own | Did not factory reset it, since that would take the whole home offline; used arp-scan instead of the router's client list |
+| The Windows VM stopped at the UEFI boot menu instead of the installer | The "Press any key to boot from CD or DVD" prompt only waits a few seconds; with no key pressed and an empty disk, the firmware fell back to its boot menu | Selected "UEFI QEMU DVD-ROM" in the boot menu and pressed a key at the prompt |
+| Shutdown, Reboot and Reset failed with "VM quit/powerdown failed" and "can't lock file" | Shutdown and Reboot ask the guest OS to shut down, but no OS was running yet to answer, so they timed out. Proxmox runs one task per VM at a time, so the commands sent in the meantime found the VM locked | Stopped the pending task, started the installer from the console, and after setup shut Windows down from inside the guest |
 
 ## Concepts practiced
 
-- **Hardware and virtualization:** CPU cores vs threads (hyperthreading), VT-x and VT-d, Type 1 hypervisor, UEFI and Secure Boot, clean OS install, thin-provisioned virtual disks, guest agents, snapshots vs backups.
-- **Networking:** static IP vs DHCP, subnetting (/22), default gateway, ARP, MAC addresses and OUIs, 802.1Q VLANs, untagged ports and PVID, speed and duplex, NTP (UDP 123), HTTPS on a non-standard port (8006 instead of 443), IPv6 link-local addresses.
+- **Hardware and virtualization:** CPU cores vs threads (hyperthreading), VT-x and VT-d, Type 1 hypervisor, UEFI and Secure Boot, clean OS install, thin-provisioned virtual disks, guest agents, snapshots vs backups, Windows 11 requirements (UEFI, Secure Boot, TPM 2.0), emulated devices (SATA, Intel E1000) vs paravirtualized VirtIO devices, UEFI boot menu.
+- **Networking:** static IP vs DHCP, subnetting (/22), default gateway, ARP, MAC addresses and OUIs, 802.1Q VLANs, untagged ports and PVID, speed and duplex, NTP (UDP 123), HTTPS on a non-standard port (8006 instead of 443), IPv6 link-local addresses, checking an IP configuration with `ipconfig`.
 - **Linux:** package management with `apt`, running commands as administrator with `sudo`.
+- **Windows:** local account vs Microsoft account, domain join (concept), privacy settings during setup, Windows Update, shutting down from inside the guest vs forcing a stop, time zones.
 - **Security and operations:** changing default credentials, self-signed certificates, network segmentation, patch management, turning off services that aren't needed, UPS power protection.
 
 ---
