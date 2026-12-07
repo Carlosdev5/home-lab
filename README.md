@@ -98,9 +98,8 @@ flowchart LR
 5. During setup, used "Sign-in options > Domain join instead" to create a local administrator account (`labadmin`) instead of signing in with a Microsoft account, and turned off the optional privacy settings.
 6. Installed all available Windows updates.
 7. Checked the network with `ipconfig`: DHCP address 192.168.4.166, mask 255.255.252.0 (/22), gateway 192.168.4.1 and an IPv6 link-local address.
-8. Shut Windows down from inside the guest and took a clean snapshot named `limpia`.
-
-**To do:** set the Windows time zone to Eastern Time (setup left it on Pacific Time, so the clock was 3 hours behind) and retake the clean snapshot.
+8. Set the time zone to Eastern Time, since setup had left it on Pacific Time, and synced the clock with "Sync now" (NTP).
+9. Shut Windows down from inside the guest, removed the installation ISO from the CD/DVD drive and took a clean snapshot named `limpia`.
 
 ---
 
@@ -115,13 +114,14 @@ flowchart LR
 | The router could not be added to my eero app ("already registered") | The router belongs to an eero network I don't own | Did not factory reset it, since that would take the whole home offline; used arp-scan instead of the router's client list |
 | The Windows VM stopped at the UEFI boot menu instead of the installer | The "Press any key to boot from CD or DVD" prompt only waits a few seconds; with no key pressed and an empty disk, the firmware fell back to its boot menu | Selected "UEFI QEMU DVD-ROM" in the boot menu and pressed a key at the prompt |
 | Shutdown, Reboot and Reset failed with "VM quit/powerdown failed" and "can't lock file" | Shutdown and Reboot ask the guest OS to shut down, but no OS was running yet to answer, so they timed out. Proxmox runs one task per VM at a time, so the commands sent in the meantime found the VM locked | Stopped the pending task, started the installer from the console, and after setup shut Windows down from inside the guest |
+| The Windows clock was 3 hours behind, and 3 hours ahead after changing the time zone | Setup left the time zone on Pacific Time. Proxmox starts Windows VMs with the hardware clock (RTC) in the host's local time, and Windows read that Eastern time as Pacific time, so its clock ran 3 hours ahead once the time zone was fixed | Set the time zone to Eastern Time and synced the clock with "Sync now" (NTP) |
 
 ## Concepts practiced
 
 - **Hardware and virtualization:** CPU cores vs threads (hyperthreading), VT-x and VT-d, Type 1 hypervisor, UEFI and Secure Boot, clean OS install, thin-provisioned virtual disks, guest agents, snapshots vs backups, Windows 11 requirements (UEFI, Secure Boot, TPM 2.0), emulated devices (SATA, Intel E1000) vs paravirtualized VirtIO devices, UEFI boot menu.
 - **Networking:** static IP vs DHCP, subnetting (/22), default gateway, ARP, MAC addresses and OUIs, 802.1Q VLANs, untagged ports and PVID, speed and duplex, NTP (UDP 123), HTTPS on a non-standard port (8006 instead of 443), IPv6 link-local addresses, checking an IP configuration with `ipconfig`.
 - **Linux:** package management with `apt`, running commands as administrator with `sudo`.
-- **Windows:** local account vs Microsoft account, domain join (concept), privacy settings during setup, Windows Update, shutting down from inside the guest vs forcing a stop, time zones.
+- **Windows:** local account vs Microsoft account, domain join (concept), privacy settings during setup, Windows Update, shutting down from inside the guest vs forcing a stop, time zones and the hardware clock (RTC).
 - **Security and operations:** changing default credentials, self-signed certificates, network segmentation, patch management, turning off services that aren't needed, UPS power protection.
 
 ---
