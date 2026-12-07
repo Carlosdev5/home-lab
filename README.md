@@ -2,7 +2,7 @@
 
 A small virtual bank branch built at home to practice for CompTIA A+, Network+ and Security+, documented one lab at a time.
 
-**Status (Dec 6, 2026):** server built, Proxmox VE installed and updated, managed switch configured with a separate lab VLAN, first virtual machine (Ubuntu) being installed.
+**Status (Dec 6, 2026):** server built, Proxmox VE installed and updated, managed switch configured with a separate lab VLAN, first virtual machine (Ubuntu 26.04.1 LTS) installed, updated and snapshotted.
 
 ---
 
@@ -36,7 +36,7 @@ flowchart LR
 | ISP router (eero) | Home LAN 192.168.4.0/22 (255.255.252.0, 1,022 usable hosts) | 192.168.4.1 (gateway, DHCP, DNS) |
 | Proxmox VE host `pve.home.arpa` | Bridge `vmbr0` on the home LAN | 192.168.7.200/22 (static) |
 | TL-SG108E switch | Home LAN, managed from VLAN 1 | DHCP (192.168.4.164 at setup) |
-| VM 100 UBUNTU | `vmbr0` | DHCP |
+| VM 100 UBUNTU | `vmbr0` | DHCP (192.168.4.165 at setup, reported by the QEMU guest agent) |
 
 ### Switch VLANs
 
@@ -76,13 +76,16 @@ flowchart LR
 
 **To do:** terminate a Cat6 cable with the T568B standard and check it with the cable tester.
 
-## Lab 4: First virtual machines (in progress)
+## Lab 4: First virtual machines (in progress: Ubuntu done, Windows 11 next)
 
 1. Downloaded the Ubuntu Desktop 26.04.1 LTS ISO straight to Proxmox storage with "Download from URL", without going through my PC.
 2. Created VM 100 "UBUNTU": 2 vCPUs (CPU type `host`), 6 GiB RAM, 32 GiB disk on `local-lvm` (VirtIO SCSI, discard and SSD emulation on), VirtIO network card on `vmbr0`.
-3. Installing Ubuntu (clean install).
+3. Installed Ubuntu from the Proxmox console (clean install). Skipped Ubuntu Pro and turned off location services, since the lab VM doesn't need them.
+4. Updated it from the terminal (`sudo apt update`, `sudo apt full-upgrade -y`) and installed `qemu-guest-agent`, so Proxmox can see the VM's IP address and shut it down cleanly.
+5. Powered it off, enabled the QEMU Guest Agent option in Proxmox and took a "clean" snapshot named `limpia`.
+6. Started it again: the summary showed its IPv4 address from DHCP (192.168.4.165) and an IPv6 link-local address (fe80::).
 
-**Next:** take a "clean" snapshot of the Ubuntu VM; create the Windows 11 Enterprise evaluation VM (UEFI/OVMF, TPM 2.0, Intel E1000 network card).
+**Next:** create the Windows 11 Enterprise evaluation VM (UEFI/OVMF, TPM 2.0, Intel E1000 network card) and take its clean snapshot.
 
 ---
 
@@ -98,9 +101,10 @@ flowchart LR
 
 ## Concepts practiced
 
-- **Hardware and virtualization:** CPU cores vs threads (hyperthreading), VT-x and VT-d, Type 1 hypervisor, UEFI and Secure Boot, clean OS install, thin-provisioned virtual disks.
-- **Networking:** static IP vs DHCP, subnetting (/22), default gateway, ARP, MAC addresses and OUIs, 802.1Q VLANs, untagged ports and PVID, speed and duplex, NTP (UDP 123), HTTPS on a non-standard port (8006 instead of 443).
-- **Security and operations:** changing default credentials, self-signed certificates, network segmentation, patch management, UPS power protection.
+- **Hardware and virtualization:** CPU cores vs threads (hyperthreading), VT-x and VT-d, Type 1 hypervisor, UEFI and Secure Boot, clean OS install, thin-provisioned virtual disks, guest agents, snapshots vs backups.
+- **Networking:** static IP vs DHCP, subnetting (/22), default gateway, ARP, MAC addresses and OUIs, 802.1Q VLANs, untagged ports and PVID, speed and duplex, NTP (UDP 123), HTTPS on a non-standard port (8006 instead of 443), IPv6 link-local addresses.
+- **Linux:** package management with `apt`, running commands as administrator with `sudo`.
+- **Security and operations:** changing default credentials, self-signed certificates, network segmentation, patch management, turning off services that aren't needed, UPS power protection.
 
 ---
 
