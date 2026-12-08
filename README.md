@@ -2,7 +2,7 @@
 
 A small virtual bank branch built at home to practice for CompTIA A+, Network+ and Security+, documented one lab at a time.
 
-**Status (Dec 7, 2026):** server built, Proxmox VE installed and updated, managed switch configured with a separate lab VLAN, and the first two virtual machines (Ubuntu 26.04.1 LTS and Windows 11 Enterprise evaluation) installed, updated and snapshotted.
+**Status (Dec 8, 2026):** Labs 1, 2 and 4 done, and Lab 3 done except the cable termination. Proxmox VE runs the first two virtual machines (Ubuntu 26.04.1 LTS and Windows 11 Enterprise evaluation), and the managed switch has a separate lab VLAN.
 
 ---
 
@@ -15,6 +15,7 @@ A small virtual bank branch built at home to practice for CompTIA A+, Network+ a
 | UPS | APC Back-UPS BN450M | 450 VA / 255 W, 4 battery-backed outlets and 2 surge-only outlets |
 | Cabling | Cat6 patch cables, RJ45 crimp kit | Crimper, stripper and cable tester |
 | Router | ISP-provided eero behind a fiber ONT | Home network gateway and DHCP server |
+| Admin PC | Custom-built desktop | AMD Ryzen 9 5950X, 64 GB RAM, Windows 11 Pro. Connects over Wi-Fi and manages the lab from the browser (details in Lab 1) |
 
 ## Network
 
@@ -39,6 +40,7 @@ flowchart LR
 | TL-SG108E switch | Home LAN, managed from VLAN 1 | DHCP (192.168.4.164 at setup) |
 | VM 100 UBUNTU | `vmbr0` | DHCP (192.168.4.165 at setup, reported by the QEMU guest agent) |
 | VM 101 WIN11 | `vmbr0` | DHCP (192.168.4.166 at setup, checked with `ipconfig`) |
+| Admin PC | Home LAN over Wi-Fi | DHCP (192.168.4.30 during Lab 1) |
 
 ### Switch VLANs
 
@@ -55,6 +57,55 @@ flowchart LR
 - **Management:** web interface on HTTPS port 8006 with a self-signed certificate.
 
 ---
+
+## Lab 1: My PC, home Wi-Fi and Wireshark (Dec 8, 2026)
+
+This lab uses only my own PC and phone, before touching the lab equipment.
+
+### PC hardware
+
+Checked with Task Manager (Performance tab), `msinfo32` and `tpm.msc`:
+
+| Component | Details |
+|---|---|
+| CPU | AMD Ryzen 9 5950X, 16 cores / 32 threads. Hardware virtualization is enabled: msinfo32 detects a hypervisor and virtualization-based security is running |
+| RAM | 64 GB DDR4 at 2666 MT/s, 2 of 4 DIMM slots used |
+| Storage | Samsung 980 PRO 1 TB NVMe SSD (system disk) and WD Blue SN570 1 TB NVMe SSD (not formatted) |
+| GPU | NVIDIA GeForce RTX 4070, 12 GB |
+| Motherboard | ASUS ROG Crosshair VIII Dark Hero |
+| Firmware | AMI BIOS 4201 (April 26, 2022), UEFI mode, Secure Boot off |
+| TPM | TPM 2.0, AMD firmware TPM (fTPM), ready for use |
+| Wi-Fi | Intel Wi-Fi 6 AX200 (802.11ax), DHCP address 192.168.4.30 |
+| OS | Windows 11 Pro |
+
+Findings:
+
+- msinfo32 shows the system model as "System Product Name" because this is a custom-built PC. The real model is the motherboard.
+- Secure Boot is off. I'll turn it on in the UEFI settings after saving the BitLocker recovery key, because changing Secure Boot can trigger BitLocker recovery.
+- The second SSD has no formatted volume, so it isn't being used. I'll check what's on it before initializing it.
+- The RAM runs at 2666 MT/s. If the modules are rated faster, enabling DOCP (AMD's version of XMP) in the UEFI settings will run them at their rated speed.
+
+### Wireshark captures
+
+1. Installed Wireshark 5.0.0 (Windows x64) with Npcap 1.89. Left out USBPcap, since I don't need to capture USB traffic.
+2. **DHCP:** started a capture on the Wi-Fi adapter, ran `ipconfig /release "Wi-Fi"` and `ipconfig /renew "Wi-Fi"` from an elevated Command Prompt and filtered by `dhcp`. After the Release came the full DORA exchange: Discover and Request from 0.0.0.0 to the broadcast address 255.255.255.255 (the PC had no IP yet), and Offer and ACK from the router (192.168.4.1). All four share the same transaction ID, and the router gave back the same address, 192.168.4.30. A later unicast Request/ACK pair with a different transaction ID was a lease renewal. DHCP uses UDP port 67 on the server and 68 on the client.
+3. **DNS:** ran `nslookup example.com` and filtered by `dns.qry.name == "example.com"`. The PC asked its DNS server, the router, for an A record (IPv4) and an AAAA record (IPv6). Each response carried the same ID as its query and arrived in 9 ms. nslookup labeled the answer "non-authoritative" because it came from the router, not from example.com's own name servers. The queries went from a random high port on the PC to UDP port 53.
+4. **TCP handshake:** filtered by `tcp.port == 80` and opened `http://neverssl.com`. The PC sent a SYN to the site (34.223.124.45) but never got a SYN-ACK back, so Windows retransmitted it after 1, 2, 4 and 8 seconds and the page never loaded. To find out whether the problem was my network or the site, I ran `curl http://example.com`. This time the full three-way handshake appeared (SYN, SYN-ACK 7 ms later, ACK), then `GET /` and `HTTP/1.1 200 OK`, and both sides closed the connection with FIN. Port 80 worked, so the problem was on the site's side.
+5. **HTTP vs HTTPS:** Follow > HTTP Stream on the plain HTTP request showed everything in clear text: the request (`GET /`, `Host`, `User-Agent: curl`), the response headers (served by Cloudflare from Miami, according to the `CF-RAY` header) and the whole HTML page. Then I ran `curl https://example.com`, filtered by `tls.handshake.extensions_server_name == "example.com"` and used Follow > TCP Stream. Everything was encrypted except the server name (SNI) and the protocol (`http/1.1`, ALPN) in the TLS Client Hello. Someone in the middle can see which site I visited, but not what I sent or received.
+6. The same capture also showed DNS queries from other programs (some answered with CNAME aliases that point to CDN servers), IPv6 link-local traffic between the PC and a network printer, an OCSP certificate check over plain HTTP, and a connection closed with RST instead of FIN.
+7. Stopped the capture without saving the file, because it held all my traffic from those minutes. The screenshots below show only the packets that matter, without MAC addresses.
+
+### Phone security (iPhone)
+
+All of these were already enabled:
+
+- Passcode and Face ID
+- Stolen Device Protection
+- Auto-Lock
+- iCloud Backup
+- Find My iPhone, to locate the phone and erase it remotely if it's lost or stolen
+- Camera and location access only for the apps that need them, with location set to "While Using" instead of "Always"
+- Automatic iOS updates
 
 ## Lab 2: Build the server and install Proxmox VE (Dec 6, 2026)
 
@@ -115,14 +166,15 @@ flowchart LR
 | The Windows VM stopped at the UEFI boot menu instead of the installer | The "Press any key to boot from CD or DVD" prompt only waits a few seconds; with no key pressed and an empty disk, the firmware fell back to its boot menu | Selected "UEFI QEMU DVD-ROM" in the boot menu and pressed a key at the prompt |
 | Shutdown, Reboot and Reset failed with "VM quit/powerdown failed" and "can't lock file" | Shutdown and Reboot ask the guest OS to shut down, but no OS was running yet to answer, so they timed out. Proxmox runs one task per VM at a time, so the commands sent in the meantime found the VM locked | Stopped the pending task, started the installer from the console, and after setup shut Windows down from inside the guest |
 | The Windows clock was 3 hours behind, and 3 hours ahead after changing the time zone | Setup left the time zone on Pacific Time. Proxmox starts Windows VMs with the hardware clock (RTC) in the host's local time, and Windows read that Eastern time as Pacific time, so its clock ran 3 hours ahead once the time zone was fixed | Set the time zone to Eastern Time and synced the clock with "Sync now" (NTP) |
+| `http://neverssl.com` never loaded | Wireshark showed my SYN to the site retransmitted after 1, 2, 4 and 8 seconds with no SYN-ACK: the server wasn't answering on port 80 | Tested a second site with `curl http://example.com`. The handshake completed, so my network and port 80 were fine and the problem was on the site's side |
 
 ## Concepts practiced
 
-- **Hardware and virtualization:** CPU cores vs threads (hyperthreading), VT-x and VT-d, Type 1 hypervisor, UEFI and Secure Boot, clean OS install, thin-provisioned virtual disks, guest agents, snapshots vs backups, Windows 11 requirements (UEFI, Secure Boot, TPM 2.0), emulated devices (SATA, Intel E1000) vs paravirtualized VirtIO devices, UEFI boot menu.
-- **Networking:** static IP vs DHCP, subnetting (/22), default gateway, ARP, MAC addresses and OUIs, 802.1Q VLANs, untagged ports and PVID, speed and duplex, NTP (UDP 123), HTTPS on a non-standard port (8006 instead of 443), IPv6 link-local addresses, checking an IP configuration with `ipconfig`.
+- **Hardware and virtualization:** CPU cores vs threads (hyperthreading), VT-x and VT-d, Type 1 hypervisor, UEFI and Secure Boot, clean OS install, thin-provisioned virtual disks, guest agents, snapshots vs backups, Windows 11 requirements (UEFI, Secure Boot, TPM 2.0), emulated devices (SATA, Intel E1000) vs paravirtualized VirtIO devices, UEFI boot menu, reading system specs with Task Manager, msinfo32 and tpm.msc, firmware TPM (fTPM) vs a discrete TPM chip, NVMe SSDs, RAM speed (MT/s) and DOCP/XMP, Wi-Fi 6 (802.11ax).
+- **Networking:** static IP vs DHCP, subnetting (/22), default gateway, ARP, MAC addresses and OUIs, 802.1Q VLANs, untagged ports and PVID, speed and duplex, NTP (UDP 123), HTTPS on a non-standard port (8006 instead of 443), IPv6 link-local addresses, checking an IP configuration with `ipconfig`, packet capture and display filters in Wireshark, DHCP DORA (UDP 67/68), broadcast vs unicast, DNS queries and records (A, AAAA, CNAME) on UDP 53, the TCP three-way handshake, closing a connection with FIN vs RST, TCP retransmissions and exponential backoff, HTTP (TCP 80) vs HTTPS (TCP 443), TLS Client Hello and SNI.
 - **Linux:** package management with `apt`, running commands as administrator with `sudo`.
 - **Windows:** local account vs Microsoft account, domain join (concept), privacy settings during setup, Windows Update, shutting down from inside the guest vs forcing a stop, time zones and the hardware clock (RTC).
-- **Security and operations:** changing default credentials, self-signed certificates, network segmentation, patch management, turning off services that aren't needed, UPS power protection.
+- **Security and operations:** changing default credentials, self-signed certificates, network segmentation, patch management, turning off services that aren't needed, UPS power protection, mobile device security (screen lock, biometrics, remote wipe, locator app, backups, OS updates), isolating a problem by testing a second site, not sharing capture files that hold personal traffic.
 
 ---
 
@@ -130,7 +182,6 @@ flowchart LR
 
 | Lab | Topic |
 |---|---|
-| L1 | PC components, Wi-Fi network and Wireshark captures (DHCP, DNS, TCP handshake) |
 | L5 | OPNsense firewall for the branch network 10.10.10.0/24 |
 | L6 | Users, groups and NTFS/share permissions |
 | L7 | Command line and scripts (CMD, PowerShell, Bash) |
@@ -160,6 +211,34 @@ Rule: never more than 28 GB of RAM running at the same time.
 
 ## Screenshots
 
+### Lab 1
+
+**System Information (msinfo32), computer and user names hidden**
+![System Information](images/11-pc-msinfo32.png)
+
+**TPM 2.0 ready for use (AMD firmware TPM)**
+![TPM](images/12-pc-tpm.png)
+
+**DHCP: Release, then Discover, Offer, Request and ACK with the same transaction ID**
+![DHCP DORA](images/13-wireshark-dhcp-dora.png)
+
+**DNS: A and AAAA queries for example.com and their responses**
+![DNS](images/14-wireshark-dns-example-com.png)
+
+**No answer from neverssl.com: SYN retransmissions after 1, 2, 4 and 8 seconds**
+![SYN retransmissions](images/15-wireshark-syn-retransmissions.png)
+
+**Three-way handshake with example.com, then GET /, 200 OK and FIN**
+![TCP handshake](images/16-wireshark-tcp-handshake.png)
+
+**HTTP: the request and the page in clear text**
+![HTTP stream](images/17-wireshark-http-stream.png)
+
+**HTTPS: the same page encrypted, only the server name and http/1.1 are readable**
+![TLS stream](images/18-wireshark-tls-stream.png)
+
+### Lab 2
+
 **First login: the update task failed because of the enterprise repository**
 ![First login](images/01-proxmox-first-login-apt-error.png)
 
@@ -172,6 +251,8 @@ Rule: never more than 28 GB of RAM running at the same time.
 **Node summary after the reboot (kernel 7.0.14-32-pve, Secure Boot)**
 ![Node summary](images/04-proxmox-node-summary.png)
 
+### Lab 3
+
 **Switch System Info (MAC address hidden)**
 ![Switch system info](images/05-switch-system-info.png)
 
@@ -183,6 +264,8 @@ Rule: never more than 28 GB of RAM running at the same time.
 
 **PVID 20 on ports 7 and 8**
 ![PVID](images/08-switch-pvid.png)
+
+### Lab 4
 
 **VM 100 UBUNTU running**
 ![Ubuntu VM](images/09-ubuntu-vm-summary.png)
